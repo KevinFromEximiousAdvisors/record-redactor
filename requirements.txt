@@ -1,0 +1,9 @@
+azure-ai-documentintelligence
+presidio-analyzer[transformers]
+presidio-anonymizer
+pymupdf
+spacy
+torch
+transformers
+python-dotenv
+pytest

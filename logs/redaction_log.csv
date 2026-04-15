@@ -1,0 +1,8 @@
+timestamp,filename,status,pages,total_redactions,redacted_by_type,observed_by_type,stage_only,message
+2026-04-15T05:26:53.696550,Sample_1.pdf,error,0,0,{},{},False,"(InvalidRequest) Invalid request.
+Code: InvalidRequest
+Message: Invalid request.
+Inner error: {
+    ""code"": ""InvalidContent"",
+    ""message"": ""The file is corrupted or format is unsupported. Refer to documentation for the list of supported formats.""
+}"
