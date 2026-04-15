@@ -1,79 +1,131 @@
 # PHI Redactor v2
 
-A Python command-line application for redacting Protected Health Information (PHI) from PDF documents using a detect-then-redact architecture with Azure Document Intelligence, Microsoft Presidio, and PyMuPDF.
+A Python command-line application for redacting Protected Health Information (PHI) from PDF documents.
 
-## Overview
+This repository implements a detect-then-redact pipeline that combines:
 
-This tool processes PDF files to identify and redact PHI entities such as patient names, social security numbers, dates of birth, medical record numbers, claim numbers, and phone numbers. It uses:
+- **Azure Document Intelligence** for OCR and word-level bounding boxes
+- **Microsoft Presidio** with the `StanfordAIMI/stanford-deidentifier-base` clinical NER model
+- **PyMuPDF** for applying permanent black redaction rectangles
 
-- **Azure Document Intelligence** for OCR and word-level bounding box extraction
-- **Microsoft Presidio** with the StanfordAIMI clinical deidentifier transformer model for PHI detection
-- **PyMuPDF** for applying permanent black redactions to identified regions
+The goal is to improve accuracy by using a clinically-trained NER model that distinguishes **PATIENT_NAME** from **PROVIDER_NAME** and by mapping entity spans to word bounding boxes from Azure DI.
 
-The key innovation is the use of a clinically-trained NER model that distinguishes patient names from provider/staff names, avoiding over-redaction of non-PHI provider information.
+## What this project does
+
+This project scans PDF documents in `input/`, detects PHI entities, and permanently redacts the corresponding text regions in `output/`.
+
+It is intentionally designed to:
+
+- use **word-level OCR bounding boxes** rather than character-level heuristics
+- map **Presidio entity offsets** to Azure word coordinates
+- merge multi-word spans into bounding rectangles
+- support **PATIENT_NAME redaction** while observing provider/staff names
+- log results to `logs/redaction_log.csv`
+
+## Why this is different
+
+Most redaction workflows either rely on generic OCR text search or standard spaCy NER. This project is different because:
+
+- it uses **Azure DI** for spatially-aware text extraction
+- it uses a **clinically-trained transformer model** for medical entity detection
+- it treats provider/staff names as non-redactable (`PROVIDER_NAME`)
+- it preserves explicit control over which entities are redacted vs. observed
+
+## Repository
+
+Remote repo: https://github.com/KevinFromEximiousAdvisors/record-redactor
 
 ## Prerequisites
 
 - Python 3.10+
-- Azure subscription with Document Intelligence resource
-- Internet connection for initial model download (~500MB)
+- Azure Document Intelligence resource
+- Internet access for the first run to download the transformer model (~500MB)
 
 ## Setup
 
-1. Clone or create the project directory
-2. Create a virtual environment:
-   ```bash
-   python -m venv venv
-   source venv/bin/activate  # On Windows: venv\Scripts\activate
-   ```
-3. Install dependencies:
-   ```bash
-   pip install -r requirements.txt
-   python -m spacy download en_core_web_sm
-   ```
-4. Configure Azure credentials in `.env`:
-   ```
-   AZURE_DI_ENDPOINT=https://your-resource.cognitiveservices.azure.com/
-   AZURE_DI_KEY=your-key-here
-   ```
+```bash
+python -m venv venv
+source venv/bin/activate
+pip install -r requirements.txt
+python -m spacy download en_core_web_sm
+```
 
-## Usage
+Configure `.env` with your Azure endpoint and key:
 
-1. Place PDF files in the `input/` directory
-2. Run the batch processor:
-   ```bash
-   python batch.py
-   ```
-3. Redacted PDFs will be saved in `output/` with `.redacted.pdf` suffix
-4. Review logs in `logs/redaction_log.csv`
+```bash
+AZURE_DI_ENDPOINT=https://your-resource.cognitiveservices.azure.com/
+AZURE_DI_KEY=your-key-here
+```
+
+## Run
+
+Place PDFs in `input/` and run:
+
+```bash
+python batch.py
+```
+
+Output PDFs are written to `output/` with `.redacted.pdf` suffix.
+
+## Architecture
+
+- `ocr.py` — Azure DI OCR plus word polygons
+- `assembler.py` — text assembly and character-to-word indexing
+- `detector.py` — Presidio PHI detection
+- `resolver.py` — entity-to-bounding-box mapping
+- `redactor.py` — PyMuPDF permanent redaction
+- `logger.py` — CSV result logging
+- `batch.py` — orchestrates the full pipeline
 
 ## Configuration
 
-- **Detection Threshold**: Adjust `CONFIDENCE_THRESHOLD` in `config.py` (default 0.5)
-- **Redaction Padding**: Modify `BBOX_PADDING_INCHES` in `config.py` (default 0.028 inches)
-- **Entity Types**: Customize `TARGET_ENTITIES` and `OBSERVE_ONLY_ENTITIES` in `config.py`
-- **Patterns**: Edit `config/phi_recognizers.yaml` for regex-based recognizers
-- **NLP Model**: Tune `config/nlp_engine.yaml` for NER model settings
+- `config.py`
+  - `TARGET_ENTITIES` → entities to redact
+  - `OBSERVE_ONLY_ENTITIES` → entities to detect but not redact
+  - `CONFIDENCE_THRESHOLD` → min detection score
+  - `BBOX_PADDING_INCHES` → padding around redactions
+  - `STAGE_ONLY` → annotation-only mode
 
-## Stage Mode
+- `config/nlp_engine.yaml`
+  - configures Presidio to use the Stanford clinical deidentifier transformer
+  - maps Stanford labels like `PATIENT`, `STAFF`, and `HCW`
 
-Set `STAGE_ONLY = True` in `config.py` for visual review. This adds colored annotation boxes without permanently removing content. Use for QA before committing to permanent redaction.
+- `config/phi_recognizers.yaml`
+  - defines regex-based recognizers for SSNs, DOBs, MRNs, claim numbers, and phone numbers
+
+## Stage mode
+
+Set `STAGE_ONLY = True` in `config.py` to add annotation boxes without permanently applying them. Useful for QA before committing to redaction.
 
 ## Logging
 
-Each processed file generates a CSV log entry with:
-- Timestamp
-- Filename
-- Status (success/error)
-- Page count
-- Redaction counts by entity type
-- Observed entities (detected but not redacted)
+Each processed file appends one row to `logs/redaction_log.csv` with:
 
-## Performance Notes
+- `timestamp`
+- `filename`
+- `status`
+- `pages`
+- `total_redactions`
+- `redacted_by_type`
+- `observed_by_type`
+- `stage_only`
+- `message`
 
-- First run downloads the Stanford deidentifier model (~500MB)
-- GPU recommended for large documents; CPU works but slower
-- Processing time scales with PDF size and complexity
+## Testing
+
+Run tests with:
+
+```bash
+python -m pytest tests/
+```
+
+The repo includes both lightweight regression tests and a real service integration test.
+
+## Notes
+
+- First run downloads the Stanford deidentifier model from Hugging Face.
+- GPU is recommended for large documents; CPU works but is slower.
+- Provider names are intentionally detected but not redacted.
 
 ## References
 
